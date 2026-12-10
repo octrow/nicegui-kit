@@ -96,9 +96,12 @@ class EmptyAwareTable:
 
         The choice lives in this browser's localStorage under `storage_key`.
         """
-        with layout.button(tr("columns"), kind="quiet", size="row", icon="view_column") as button:
-            with ui.menu(), ui.column().classes("ic-stack ic-menu-body") as self._picker:
-                pass
+        with (
+            layout.button(tr("columns"), kind="quiet", size="row", icon="view_column") as button,
+            ui.menu(),
+            ui.column().classes("ic-stack ic-menu-body") as self._picker,
+        ):
+            pass
         self._storage_key = storage_key
         self._fill_picker()
 
