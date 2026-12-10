@@ -15,7 +15,7 @@ from nicegui_kit import layout, theme
 
 
 def test_font_dir_resolves_under_the_installed_package() -> None:
-    assert theme.FONT_DIR == Path(theme.__file__).parent / "assets" / "fonts"
+    assert Path(theme.__file__).parent / "assets" / "fonts" == theme.FONT_DIR
     assert theme.FONT_FILE.name == "InterVariable.woff2"
 
 
