@@ -122,6 +122,8 @@ def _signal_group(process: "asyncio.subprocess.Process", sig: int) -> None:
             os.killpg(process.pid, sig)
     except ProcessLookupError:
         pass
+    except PermissionError:  # macOS: в группе одни зомби; иначе член группы не нашего uid
+        logger.debug("signal %s to group %s not permitted", sig, process.pid)
 
 
 def _group_alive(process: "asyncio.subprocess.Process") -> bool:

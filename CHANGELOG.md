@@ -11,6 +11,10 @@ All notable changes to this project are documented here. The format follows
 - Run pool: `RunState.lines` keeps only the newest output (20 000 lines, 10M characters); the new
   `RunState.dropped` counts removed lines and the monitor caption shows it. `on_line` still gets every line.
 
+### Fixed
+
+- macOS: cancelling a run whose process group is already dead no longer raises `PermissionError`.
+
 ## [0.1.4] - 2026-11-05
 
 ### Fixed

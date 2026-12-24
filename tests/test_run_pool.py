@@ -12,6 +12,7 @@ import os
 import signal
 import sys
 import time
+from unittest.mock import MagicMock
 from uuid import uuid4
 
 import pytest
@@ -490,8 +491,18 @@ async def _assert_group_gone(pgid: int) -> None:
             os.killpg(pgid, 0)
         except ProcessLookupError:
             return
+        except PermissionError:  # macOS: only unreaped zombies are left in the group
+            return
         await asyncio.sleep(0.05)
     raise AssertionError("process group still alive")
+
+
+def test_signal_to_a_group_of_zombies_is_not_an_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    def refused(pgid: int, sig: int) -> None:
+        raise PermissionError(1, "Operation not permitted")  # what macOS answers
+
+    monkeypatch.setattr(run_pool.os, "killpg", refused, raising=False)
+    run_pool._signal_group(MagicMock(pid=1), run_pool._SIGKILL)
 
 
 @POSIX_ONLY
