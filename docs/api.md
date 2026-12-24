@@ -111,6 +111,11 @@ Each `RunState` has a `label: str` (shown in the UI) and a `meta: dict`
 (anything your app wants to stash and read back later, e.g. for its own
 duplicate-run detection).
 
+`RunState.lines` keeps the newest output only: at most `MAX_RUN_LINES`
+(20 000) lines and `MAX_RUN_CHARS` (10M) characters. `RunState.dropped` counts
+the early lines removed, so the total is `dropped + len(lines)`. `on_line` gets
+every line: use it if you need the full log.
+
 ## `run_monitor`
 
 `attach_run_monitor(*, run_filter=None, idle_text=..., poll_interval_seconds=1.0,

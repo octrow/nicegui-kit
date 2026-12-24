@@ -38,6 +38,8 @@ MAX_PARALLEL_RUNS = 3
 MAX_TOTAL_PENDING = 20  # queued + running: предохранитель от бесконечной очереди
 FINISHED_HISTORY_LIMIT = 20  # завершённых храним не больше, старейшие вытесняются
 STREAM_LINE_LIMIT = 1024 * 1024  # байт на строку вывода (дефолт asyncio 64 KiB рвёт пайп)
+MAX_RUN_LINES = 20_000  # строк в RunState.lines; старые отбрасываются (считаются в dropped)
+MAX_RUN_CHARS = 10_000_000  # и символов суммарно: одних строк мало, строка бывает до 1 МиБ
 KILL_GRACE_SECONDS = 5.0  # от SIGTERM группе до SIGKILL группе
 
 QUEUED = "queued"
@@ -69,7 +71,9 @@ class RunState:
     meta: dict = field(default_factory=dict)
     status: str = QUEUED
     env: dict[str, str] = field(default_factory=dict)  # снимок на момент постановки
-    lines: list[str] = field(default_factory=list)  # merged stdout+stderr
+    lines: list[str] = field(default_factory=list)  # merged stdout+stderr, newest MAX_RUN_LINES at most
+    dropped: int = 0  # early lines trimmed from `lines`; total printed = dropped + len(lines)
+    chars: int = 0  # total length of `lines`, for MAX_RUN_CHARS
     process: "asyncio.subprocess.Process | None" = None
     return_code: int | None = None
     created_at: datetime = field(default_factory=_now)
@@ -219,6 +223,25 @@ def submit(
     return state
 
 
+def _append_line(state: RunState, line: str) -> None:
+    """Append, keeping `state.lines` within MAX_RUN_LINES and MAX_RUN_CHARS (same list object).
+
+    Trims down to 90% of the cap, so the O(len) delete happens once per thousands of lines.
+    """
+    lines = state.lines
+    lines.append(line)
+    state.chars += len(line)
+    if len(lines) <= MAX_RUN_LINES and state.chars <= MAX_RUN_CHARS:
+        return
+    cut = max(0, len(lines) - MAX_RUN_LINES * 9 // 10)
+    state.chars -= sum(map(len, lines[:cut]))
+    while state.chars > MAX_RUN_CHARS * 9 // 10 and cut < len(lines) - 1:  # keep the newest
+        state.chars -= len(lines[cut])
+        cut += 1
+    del lines[:cut]
+    state.dropped += cut
+
+
 async def _pump_output(state: RunState, on_line: OnLine | None) -> None:
     """Читает merged stdout/stderr построчно в state.lines; опционально шлёт on_line."""
     process = state.process
@@ -227,12 +250,12 @@ async def _pump_output(state: RunState, on_line: OnLine | None) -> None:
         try:
             raw = await process.stdout.readline()
         except ValueError:  # строка > limit: asyncio уже выкинул её из буфера
-            state.lines.append(tr("overlong_line"))
+            _append_line(state, tr("overlong_line"))
             continue
         if not raw:
             break
         line = raw.decode(errors="replace").rstrip("\r\n")  # \r: CRLF on Windows
-        state.lines.append(line)
+        _append_line(state, line)
         if on_line is not None:
             try:
                 on_line(line)
@@ -251,7 +274,7 @@ async def _run_lifecycle(
             await _execute(state, cwd, on_line)
     except Exception as exc:  # a crash is FAILED, not "cancelled by user"
         logger.exception("run %s crashed", state.run_id)
-        state.lines.append(tr("spawn_failed", error=repr(exc)))
+        _append_line(state, tr("spawn_failed", error=repr(exc)))
         state.status = FAILED
     finally:
         _finalize(state)
@@ -275,7 +298,7 @@ async def _execute(state: RunState, cwd: "str | Path | None", on_line: OnLine | 
     except (OSError, ValueError, TypeError) as exc:
         # WinError 2 has no filename, so name the command ourselves
         error = exc if getattr(exc, "filename", None) or not state.argv else f"{state.argv[0]}: {exc}"
-        state.lines.append(tr("spawn_failed", error=error))
+        _append_line(state, tr("spawn_failed", error=error))
         state.status = FAILED
         return
     try:

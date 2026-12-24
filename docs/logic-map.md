@@ -108,12 +108,13 @@ Module: `run_pool`
 ### 4. Pump output
 
 Decides: nothing; copies the output.
-In: the process pipe. Out: `state.lines`, one `on_line(line)` call per line.
+In: the process pipe. Out: `state.lines`, `state.dropped`, one `on_line(line)` call per line.
 Branches:
 - line longer than the limit -> the log gets `overlong_line` text, reading continues; if the line arrives in one piece it is dropped, if it streams in chunks the log gets one marker per overflowing chunk plus the line's last fragment;
 - `on_line` raises -> logged with `logger.exception`, reading continues;
 - EOF -> stop. EOF comes when every holder of the pipe closes it, so a grandchild that inherited stdout keeps the run here after the child exits (#9).
-Lines are decoded with `errors="replace"`, trailing `\r\n` stripped. `lines` is never capped here. The `overlong_line` marker is not passed to `on_line`.
+Lines are decoded with `errors="replace"`, trailing `\r\n` stripped. The `overlong_line` marker is not passed to `on_line`.
+- `lines` exceeds `MAX_RUN_LINES` (20 000) or `MAX_RUN_CHARS` (10M) -> the oldest lines are deleted down to 90% of the cap and counted in `state.dropped` (same list object, newest line always kept); `on_line` still gets every line.
 Module: `run_pool`, `texts`
 
 ### 5. Final status
@@ -157,8 +158,8 @@ Every `poll_interval_seconds` the tick:
 - creates a row for each run without one; a row created in this tick is opened only when its run is the last in the pool (first page load: only the newest);
 - sets the row visible by `run_filter` (default: all); filtered rows are kept, never deleted;
 - updates status text and badge class, duration (`M:SS`), cancel button (visible while queued/running), copy button (visible when there are lines);
-- pushes only new lines into `ui.log`, one at a time: a fresh row gets the whole `lines` list at once (#10); `ui.log.push` splits on `splitlines()`, so a blank line adds nothing and a line with `\r` adds several (#11);
-- sets the caption and the log height (1 to 14) from `len(state.lines)`, not from the DOM;
+- pushes only new lines into `ui.log`, one at a time (position is the absolute line number, `dropped` included; a client that fell behind the cap resumes at the oldest kept line): a fresh row gets the whole `lines` list at once (#10); `ui.log.push` splits on `splitlines()`, so a blank line adds nothing and a line with `\r` adds several (#11);
+- sets the caption and the log height (1 to 14) from `dropped + len(state.lines)`, not from the DOM; the caption adds `output_dropped` when `dropped > 0`;
 - deletes rows whose run left the pool;
 - shows the idle label when no row is visible.
 The cancel button opens a confirm dialog (a new `ui.dialog` per click, never deleted, #13); Confirm calls step 7.
@@ -177,7 +178,7 @@ Module: `run_pool`
 
 ### Output
 
-`RunState`: `run_id, argv, label, meta, status, env, lines, process, return_code, created_at, started_at, finished_at, cancelled`.
+`RunState`: `run_id, argv, label, meta, status, env, lines, dropped, chars, process, return_code, created_at, started_at, finished_at, cancelled`.
 Status constants: `queued, running, done, failed, cancelled`.
 Helpers the page reads: `active_runs, queued_runs, live_runs, all_runs, queued_position, run_duration`.
 Module: `run_pool`

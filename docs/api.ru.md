@@ -99,6 +99,10 @@ NiceGUI передаёт `App` в обработчик с одним парам�
 У каждого `RunState` есть `label: str` (его показывает интерфейс) и `meta: dict` (всё, что приложение
 хочет сохранить и прочитать потом, например для своей проверки на повторный запуск).
 
+`RunState.lines` хранит только свежий вывод: не больше `MAX_RUN_LINES` (20 000) строк и `MAX_RUN_CHARS`
+(10M) символов. `RunState.dropped` считает отброшенные ранние строки, всего напечатано
+`dropped + len(lines)`. `on_line` получает каждую строку: если нужен полный лог, берите его там.
+
 ## `run_monitor`
 
 `attach_run_monitor(*, run_filter=None, idle_text=..., poll_interval_seconds=1.0, log_max_lines=2000,

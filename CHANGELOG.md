@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- Run pool: `RunState.lines` keeps only the newest output (20 000 lines, 10M characters); the new
+  `RunState.dropped` counts removed lines and the monitor caption shows it. `on_line` still gets every line.
+
 ## [0.1.4] - 2026-11-05
 
 ### Fixed

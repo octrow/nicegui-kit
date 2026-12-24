@@ -15,7 +15,7 @@ from . import layout, run_pool  # relative: a vendored copy needs no edit
 from .run_pool import RunState
 from .texts import lines_word, tr
 
-DEFAULT_LOG_MAX_LINES = 2000  # DOM cap only; RunState.lines keeps the full log
+DEFAULT_LOG_MAX_LINES = 2000  # DOM cap only; RunState.lines has its own, run_pool.MAX_RUN_LINES
 DEFAULT_ERROR_TAIL_LINES = 15
 DEFAULT_POLL_INTERVAL_SECONDS = 1.0
 LOG_VISIBLE_LINES = 14  # the log grows with its lines up to this, then scrolls
@@ -39,7 +39,7 @@ class RunView:
     log_caption: ui.label
     cancel_button: ui.button
     copy_button: ui.button
-    shown: int = 0
+    shown: int = 0  # absolute line number, dropped lines included
 
 
 def run_status_text(state: RunState) -> tuple[str, str]:
@@ -126,13 +126,17 @@ def _update_run_view(view: RunView, state: RunState) -> None:
         tr("dequeue") if state.status == run_pool.QUEUED else tr("stop"),
     )
     view.copy_button.set_visibility(bool(state.lines))
-    if view.shown == len(state.lines) and view.log_caption.text:
+    n = state.dropped + len(state.lines)
+    if view.shown == n and view.log_caption.text:
         return
-    while view.shown < len(state.lines):
-        view.log.push(state.lines[view.shown])
-        view.shown += 1
-    n = len(state.lines)
-    view.log_caption.text = tr("output", n=n, lines=lines_word(n)) if n else tr("no_output")
+    # a client behind by more than the cap resumes at the oldest line still kept
+    for line in state.lines[max(view.shown - state.dropped, 0):]:
+        view.log.push(line)
+    view.shown = n
+    caption = tr("output", n=n, lines=lines_word(n)) if n else tr("no_output")
+    if state.dropped:
+        caption += " · " + tr("output_dropped", n=state.dropped)
+    view.log_caption.text = caption
     # ui.log is a QScrollArea and can't grow by itself: its height follows the line count
     view.log.style(f"--ic-log-lines: {min(max(n, 1), LOG_VISIBLE_LINES)}")
 

@@ -45,6 +45,9 @@ Derived (python3, assumed inputs, measured per-line size):
 23 runs retained x 1M lines   = 3.4 GB   (pending 20 is the cap on queued+running; up to 20 more finished are kept)
 monitor: 23 rows x 5 tabs     = 115 row updates/s at 1 Hz
 ```
+The 1M-line figures are the uncapped case. Since 2026-12-25 a run keeps at most 20 000 lines and 10M characters:
+100-char lines ~3 MB per run, ~70 MB for 23; worst case (long 4-byte characters) ~42 MB per run, ~1 GB for 23.
+
 Realistic case (100 lines/run): 23 x 100 x 149 B = ~0.3 MB, negligible.
 
 ## 3. API contract
@@ -66,12 +69,12 @@ Boxes: the pool exists because parallelism must be bounded (3 slots); the monito
 
 ## 5. Data
 
-In-memory only: `RUNS: dict[run_id, RunState]`, `RunState.lines: list[str]` uncapped (run_pool.py:155) while the DOM log is capped at 2000. Retention is bounded by count (20 finished) but not by size. No cache; the browser holds theme and hidden columns in localStorage (restore limits: logic-map #6). Persistence option if ever needed: append lines to a file per run (rung-neutral), not a DB.
+In-memory only: `RUNS: dict[run_id, RunState]`, `RunState.lines: list[str]` capped at `MAX_RUN_LINES` / `MAX_RUN_CHARS` (early lines dropped, counted in `dropped`), the DOM log at 2000. Retention is bounded by count (20 finished) and per-run size. No cache; the browser holds theme and hidden columns in localStorage (restore limits: logic-map #6). Persistence option if ever needed: append lines to a file per run (rung-neutral), not a DB.
 
 ## 6. Scale and failure
 
-- x10 load (10x lines/s or 10x tabs): the first thing to saturate is event-loop time in the 1 Hz tick: each tick touches every row and pushes new lines one at a time (logic-map step 8, #10), so cost is ~ rows x tabs per second (115/s now, 1150/s at x10) plus the single-line `ui.log.push`. A process printing 100k lines/s starves the loop before memory matters. Next rung: batch pushes per tick and cap `lines` (ring buffer or spill to disk); trigger: tick duration > 250 ms or host p95 UI latency > 500 ms.
-- Memory: uncapped `lines` is the second limit: 1M-line runs cost 149 MB each; trigger: RSS of host > 500 MB.
+- x10 load (10x lines/s or 10x tabs): the first thing to saturate is event-loop time in the 1 Hz tick: each tick touches every row and pushes new lines one at a time (logic-map step 8, #10), so cost is ~ rows x tabs per second (115/s now, 1150/s at x10) plus the single-line `ui.log.push`. A process printing 100k lines/s starves the loop before memory matters. Next rung: batch pushes per tick (and spill to disk if the dropped lines are needed); trigger: tick duration > 250 ms or host p95 UI latency > 500 ms.
+- Memory: `lines` is capped per run (section 2); about 12 runs of worst-case long lines exceed 500 MB.
 - Slow/hung child: ignoring SIGTERM no longer holds a slot: the process group gets SIGKILL after 5 s (fixed 2026-11-05, #3). There is still no run timeout.
 - Grandchildren holding the pipe: killed with the group on cancel/shutdown (fixed 2026-11-05, #9); a grandchild that left the group via its own `setsid` is not reached.
 - Host process dies / restart: all runs, logs and queue lost; children may be orphaned unless `terminate_all_live_processes` ran on shutdown (it signals whole process groups).
@@ -81,7 +84,7 @@ In-memory only: `RUNS: dict[run_id, RunState]`, `RunState.lines: list[str]` unca
 ## 7. Trade-offs
 
 - Polling (1 Hz) vs push: simple and slot-safe, costs up to 1 s latency and O(rows x tabs) work per second.
-- In-memory vs persistent: no disk, no schema; costs durability and unbounded RAM per run.
+- In-memory vs persistent: no disk, no schema; costs durability and the early lines of very chatty runs.
 - Global singleton pool vs instance: trivial API; costs test isolation (`reset_pool_for_tests`) and one pool per process.
 - Direct-child SIGTERM vs process groups: portable and simple; costs orphan grandchildren.
 - Fixed constants at import: simple; slot count changes only via the test hook (api: entry table in logic-map).
@@ -89,12 +92,13 @@ In-memory only: `RUNS: dict[run_id, RunState]`, `RunState.lines: list[str]` unca
 ## 8. Summary
 
 - Three lines: one in-process asyncio pool (3 slots, 20 pending), 1 Hz poll monitor, no persistence. Correct for one user on one box.
-- Would change if wrong: runs with >100k lines or log-heavy children (cap/spill `lines`); more than a few tabs (batch ticks); untrusted or flaky children (SIGKILL escalation, process groups, timeout); multi-worker hosts (pool is per process, state not shared).
-- Next rung: per-run log spill to disk plus a line cap, when RSS > 500 MB or tick > 250 ms. Beyond that a real job queue (separate worker) only if runs must survive host restarts.
+- Would change if wrong: runs whose early lines matter past 20 000 (spill `lines` to disk); more than a few tabs (batch ticks); untrusted or flaky children (SIGKILL escalation, process groups, timeout); multi-worker hosts (pool is per process, state not shared).
+- Next rung: per-run log spill to disk and batched pushes, when dropped lines are needed or tick > 250 ms. Beyond that a real job queue (separate worker) only if runs must survive host restarts.
 
 ## Risks
 
-- MEDIUM: `RunState.lines` never capped; a chatty child grows RAM unboundedly (149 MB per 1M lines, ~3.4 GB at 23 retained runs). `src/nicegui_kit/run_pool.py:155`
+- FIXED 2026-12-25: `RunState.lines` capped (`MAX_RUN_LINES`, `MAX_RUN_CHARS`); was 149 MB per 1M lines. `src/nicegui_kit/run_pool.py` (`_append_line`)
+- MEDIUM: one tick pushes the whole backlog into `ui.log`; 20 000 lines block the loop ~3.6 s (measured 2026-12-25). `src/nicegui_kit/run_monitor.py` (`_update_run_view`)
 - FIXED 2026-11-05: SIGKILL escalation to the process group after 5 s (#3, #9); no run timeout yet. `src/nicegui_kit/run_pool.py` (step 6/7/9)
 - LOW: tick pushes lines one at a time per row per tab, O(rows x tabs) per second; fine at 1 user, first to saturate at x10. `src/nicegui_kit/run_monitor.py:176`
 - LOW: a raising `run_filter` aborts the tick for later rows and deletion (#5). `src/nicegui_kit/run_monitor.py`

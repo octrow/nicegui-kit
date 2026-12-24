@@ -48,6 +48,7 @@ RU: dict[str, str | Callable[[int], str]] = {
     "dequeue": "Убрать из очереди",
     "output": "Вывод: {n} {lines}",
     "no_output": "Вывода пока нет",
+    "output_dropped": "начало отброшено: {n}",
     "idle": "Сейчас ничего не выполняется",
     "lines": _lines_ru,
 }
@@ -81,6 +82,7 @@ EN: dict[str, str | Callable[[int], str]] = {
     "dequeue": "Remove from queue",
     "output": "Output: {n} {lines}",
     "no_output": "No output yet",
+    "output_dropped": "early lines dropped: {n}",
     "idle": "Nothing is currently running",
     "lines": lambda n: "line" if n == 1 else "lines",
 }
