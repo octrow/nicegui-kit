@@ -158,7 +158,7 @@ Every `poll_interval_seconds` the tick:
 - creates a row for each run without one; a row created in this tick is opened only when its run is the last in the pool (first page load: only the newest);
 - sets the row visible by `run_filter` (default: all); filtered rows are kept, never deleted;
 - updates status text and badge class, duration (`M:SS`), cancel button (visible while queued/running), copy button (visible when there are lines);
-- pushes only new lines into `ui.log`, one at a time (position is the absolute line number, `dropped` included; a client that fell behind the cap resumes at the oldest kept line): a fresh row gets the whole `lines` list at once (#10); `ui.log.push` splits on `splitlines()`, so a blank line adds nothing and a line with `\r` adds several (#11);
+- pushes only new lines into `ui.log`, one at a time (position is the absolute line number, `dropped` included; a client that fell behind the cap resumes at the oldest kept line, and never gets more than the last `log_max_lines`): a fresh row gets the whole `lines` list at once (#10); `ui.log.push` splits on `splitlines()`, so a blank line adds nothing and a line with `\r` adds several (#11);
 - sets the caption and the log height (1 to 14) from `dropped + len(state.lines)`, not from the DOM; the caption adds `output_dropped` when `dropped > 0`;
 - deletes rows whose run left the pool;
 - shows the idle label when no row is visible.

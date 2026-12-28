@@ -115,7 +115,7 @@ def _copy_report(state: RunState, error_tail_lines: int) -> None:
     ui.notify(tr("copied"), type="positive")
 
 
-def _update_run_view(view: RunView, state: RunState) -> None:
+def _update_run_view(view: RunView, state: RunState, log_max_lines: int = DEFAULT_LOG_MAX_LINES) -> None:
     text, status_class = run_status_text(state)
     view.status_label.text = text
     view.status_label.classes(replace=f"ic-badge {status_class}")
@@ -129,8 +129,10 @@ def _update_run_view(view: RunView, state: RunState) -> None:
     n = state.dropped + len(state.lines)
     if view.shown == n and view.log_caption.text:
         return
-    # a client behind by more than the cap resumes at the oldest line still kept
-    for line in state.lines[max(view.shown - state.dropped, 0):]:
+    # A client behind by more than a cap skips ahead: lines the pool dropped are gone, and
+    # lines past log_max_lines would be deleted from the DOM right after a slow push.
+    start = max(view.shown - state.dropped, len(state.lines) - log_max_lines, 0)
+    for line in state.lines[start:]:
         view.log.push(line)
     view.shown = n
     caption = tr("output", n=n, lines=lines_word(n)) if n else tr("no_output")
@@ -172,7 +174,7 @@ def attach_run_monitor(
             shown = run_filter is None or run_filter(state)
             view.expansion.set_visibility(shown)
             any_shown = any_shown or shown
-            _update_run_view(view, state)
+            _update_run_view(view, state, log_max_lines)
         empty_label.set_visibility(not any_shown)
         for run_id in [run_id for run_id in views if run_id not in run_pool.RUNS]:
             views.pop(run_id).expansion.delete()

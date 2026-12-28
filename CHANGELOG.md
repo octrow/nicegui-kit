@@ -13,6 +13,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Run monitor: a page opened on a long run no longer freezes the event loop for seconds: at most `log_max_lines` newest
+  lines are sent to the log.
 - macOS: cancelling a run whose process group is already dead no longer raises `PermissionError`.
 
 ## [0.1.4] - 2026-11-05

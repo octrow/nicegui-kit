@@ -86,6 +86,19 @@ def test_every_client_keeps_streaming_after_the_trim() -> None:
         assert "503" in view.log_caption.text and str(state.dropped) in view.log_caption.text
 
 
+def test_a_client_far_behind_gets_only_the_lines_the_log_can_show() -> None:
+    state = _state()
+    _feed(state, 0, 50)
+    view, pushed = _client()
+    run_monitor._update_run_view(view, state, 10)
+    assert pushed == _numbers(40, 50)
+    assert view.log_caption.text == "Вывод: 50 строк"  # the count stays true
+
+    _feed(state, 50, 53)
+    run_monitor._update_run_view(view, state, 10)
+    assert pushed == _numbers(40, 53)  # no gap and no repeat on the next tick
+
+
 def test_caption_says_nothing_about_dropping_below_the_cap() -> None:
     state = _state()
     _feed(state, 0, 3)
